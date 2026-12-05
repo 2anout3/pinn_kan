@@ -4,7 +4,7 @@ models: null  # Все модели, объявленные в каждой за
 database: outputs/importance.sqlite3
 evaluators: [fanova, pedanova]
 target_quantile: 0.25
-max_trials: 1025
+max_trials: 65
 
 # Параметры поверх YAML задачи. Пропущенные поля берутся из конфигов задачи и tune.yaml.
 pipeline:
