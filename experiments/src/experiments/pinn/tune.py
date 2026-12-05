@@ -2,7 +2,7 @@
 
 import copy
 import logging
-from typing import override
+from typing import Any, override
 
 import hydra
 import optuna
@@ -119,37 +119,60 @@ def _replaceTraining(trial: optuna.Trial, built: Built, cfg: DictConfig, label: 
             replace(built, trainers[stage], make(trainer, modelName=label))
 
 
+def _modelSearchSpace(settings: DictConfig, label: str) -> DictConfig:
+    profiles = settings.model
+    if not isinstance(profiles, DictConfig):
+        raise ValueError(
+            "Use tune_config.model_name to select a model. tune_config.model must be a mapping."
+        )
+    modelSettings = profiles.get(label, profiles.get("default"))
+    if modelSettings is None:
+        raise ValueError(f"no tuning settings for {label!r} in tune_config.model")
+    return modelSettings
+
+
+def _runTrainingTrial(
+    trial: optuna.Trial,
+    built: Built,
+    cfg: DictConfig,
+    label: str,
+    modelParameters: dict[str, Any],
+    validation: PipelineNode,
+) -> float:
+    trialCfg = copy.deepcopy(cfg)
+    modelCfg = trialCfg.models[label]
+    modelCfg.update(modelParameters)
+    _replaceTraining(trial, built, trialCfg, label)
+    replace(built, built.models[label], make(modelCfg, **built.env))
+    built.pipe.commit()
+    built.pipe.run()
+    return validation.results["score"].value
+
+
 def tune_config(cfg: DictConfig) -> optuna.Study:
-    label = cfg.tune_config.model
+    label = cfg.tune_config.model_name
     cfg = prepareStudyConfig(cfg, label)
     settings = cfg.tune_config
+    modelSettings = _modelSearchSpace(settings, label)
     built = buildPipeline(cfg)
     lastTrainer = built.trainers[label][cfg.schedule[-1]]
     validation = _addValidation(built, cfg, lastTrainer)
 
-    def objective(trial: optuna.Trial) -> float:
-        trialCfg = copy.deepcopy(cfg)
-        modelCfg = trialCfg.models[label]
-        features = modelCfg.features
+    features = cfg.models[label].features
 
+    def objective(trial: optuna.Trial) -> float:
         nFeatures = [features[0]]
         countLayers = trial.suggest_int(
-            "countLayers", settings.count_layers.min, settings.count_layers.max
+            "countLayers", modelSettings.count_layers.min, modelSettings.count_layers.max
         )
 
         for i in range(countLayers):
-            width = trial.suggest_int(f"width_{i}", settings.width.min, settings.width.max)
+            width = trial.suggest_int(
+                f"width_{i}", modelSettings.width.min, modelSettings.width.max
+            )
             nFeatures.append(width)
         nFeatures.append(features[-1])
-        modelCfg.features = nFeatures
-
-        _replaceTraining(trial, built, trialCfg, label)
-        modelProducer = make(modelCfg, **built.env)
-        replace(built, built.models[label], modelProducer)
-        built.pipe.commit()
-
-        built.pipe.run()
-        return validation.results["score"].value
+        return _runTrainingTrial(trial, built, cfg, label, {"features": nFeatures}, validation)
 
     study = optuna.create_study(direction="minimize")
     study.optimize(objective, n_trials=settings.n_trials)

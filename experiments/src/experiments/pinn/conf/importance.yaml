@@ -1,0 +1,24 @@
+# Настройки experiments.pinn.importance. Имена задач и метки моделей берутся из этого каталога.
+tasks: [burgers, transport, shallow, dam_break, hydr_jump]
+models: null  # Все модели, объявленные в каждой задаче.
+database: outputs/importance.sqlite3
+evaluators: [fanova, pedanova]
+target_quantile: 0.25
+max_trials: 1025
+
+# Параметры поверх YAML задачи. Пропущенные поля берутся из конфигов задачи и tune.yaml.
+pipeline:
+  device: cuda
+  dtype: float64
+  # samples:
+  #   pde: {count: 4096}
+  # tune_config:
+  #   validation: {count: 2048}
+  #   model:
+  #     kan_spline:
+  #       width: {min: 4, max: 16}
+  #       initializer:
+  #         initScheme: [power_law]
+
+# Дополнительные переопределения Hydra, например выбор опции группы.
+overrides: []

@@ -146,10 +146,15 @@ uv run experiments --config-name burgers \
 | `burgers` | `t∈[0,1], x∈[-1,1]`. Невязкое уравнение `u_t + u u_x = 0`. Начальное `u(0,x)=-sin(πx)`. На обоих краях `u=0`. | `kan_spline`, `mlp` |
 | `transport` | `t∈[0,5], x∈[0,6]`. Уравнение `u_t + cos(πx) u_x = 0`. Начальное `max(0,min(x-1,5-x))`. На обоих краях `u=0`. YAML загружает веса всех выбранных моделей. | `kan_spline`, `kan_cheby`, `mlp` |
 | `shallow` | `t∈[0,3], x∈[0,10]`. Мелкая вода, `g=10`. Начальные `u=2 sin(2πx/L+π/4)`, `h=(u+10)^2/(4g)`, `q=hu`, `L=10`. Граница периодическая для обоих выходов. | `kan_spline`, `mlp` |
-| `dam_break` | `t∈[0,0.2], x∈[0,2]`. Мелкая вода, `g=9.81`. Начальная высота 1.5 при `x<1`, 0.5 справа, `q=0`. Границы держат начальные значения соответствующей стороны. | `kan_spline`, `kan_cheby`, `mlp` |
+| `dam_break` | Задача о разрушении плотины, `t∈[0,0.2], x∈[0,2]`. Начальная высота 1.5 при `x<1`, 0.5 справа, `q=0`. Границы держат начальные значения соответствующей стороны. | `kan_spline`, `kan_cheby`, `mlp` |
 | `hydr_jump` | `t∈[0,40], x∈[-500,500]`. Мелкая вода, скачок высоты с 1 до 2 при `x=0`. Начальный и граничный расход одинаковы и равны `sqrt(g*hLeft*hRight*(hLeft+hRight)/2)`, при `g=10` это `sqrt(30)`. Для обеих моделей YAML включает загрузку весов. Для обучения задай `checkpoint.load=[]`. | `kan_spline`, `kan_cheby` |
 
-Мелкая вода использует выходы `(h,q)`, где `h` — высота, `q=hu` — расход.
+Имя `dam_break` обозначает постановку задачи. В текущей конфигурации
+`dam_break.yaml` начальное и граничное условия выбираются опциями
+`initial: dam_break` и `boundary: dam_break`. Математическую модель выбирает
+отдельная опция `pde: shallow_water` с `gravity: 9.81`.
+
+Система мелкой воды использует выходы `(h,q)`, где `h` — высота, `q=hu` — расход.
 Невязки равны `h_t+q_x` и `q_t+(q²/h+g h²/2)_x`. Код раскрывает производную
 потока, вычисляя `q_t+2u q_x+(gh-u²)h_x` с `u=q/h`. Малые или нулевые
 предсказанные `h` могут приводить к большим или нечисловым невязкам.
@@ -199,11 +204,12 @@ uv run experiments --config-name burgers \
 ```bash
 uv run experiments --config-name transport --info defaults-tree
 uv run python -m experiments.pinn.signif --config-name transport \
-  --cfg job --package signif_config --resolve tune_config.model=mlp
+  --cfg job --package signif_config --resolve tune_config.model_name=mlp
 ```
 
 Для `transport` дерево показывает `transport → base → tune`, а второй
-вызов выводит `model: mlp` в секции `signif_config` по ссылке на `tune_config.model`.
+вызов выводит `model: mlp` в секции `signif_config` по ссылке
+на `tune_config.model_name`.
 При выводе всей конфигурации с `--resolve` подставь `plotDir=null`, чтобы
 Hydra могла разрешить остальные параметры до создания каталога запуска.
 
@@ -675,9 +681,9 @@ uv run python -m experiments.pinn.signif --config-name transport 'checkpoint.loa
 Hydra загружает задачу из `--config-name` и получает секции
 `tune_config` и `signif_config` из `tune.yaml`, подключённого в `base.yaml`.
 Команды используют одну модель из `cfg.models` на исследование.
-`tune.py` читает `tune_config.model`, `signif.py` читает
-`signif_config.model`, который по умолчанию ссылается на `tune_config.model`.
-Для Burgers и Shallow задай `tune_config.model=mlp` либо при запуске
+`tune.py` читает `tune_config.model_name`, `signif.py` читает
+`signif_config.model`, который по умолчанию ссылается на `tune_config.model_name`.
+Для Burgers и Shallow задай `tune_config.model_name=mlp` либо при запуске
 `signif.py` укажи `signif_config.model=mlp`.
 
 `prepareStudyConfig()` копирует конфиг задачи. Сначала функция проверяет,
@@ -689,14 +695,21 @@ Hydra загружает задачу из `--config-name` и получает �
 
 ### `tune.py`
 
-Задача Optuna минимизирует проверочные потери. В `tune.yaml`
-по умолчанию выполняется 20 trials для `kan_cheby`. `suggest_int` выбирает
-число скрытых слоёв от 1 до 10, ширины от 3 до 20, сид от 0 до 56854,
-`adam_epochs` и `lbfgs_maxiter` от 500 до 3000. Границы берутся из
-`tune_config`, а входная и выходная ширины из `features`.
+Задача Optuna минимизирует проверочные потери. В `tune.yaml` по умолчанию
+выполняется 10 trials для `kan_cheby`. Общие настройки доступны напрямую в
+`tune_config` через `n_trials`, `seed`, `adam_epochs`, `lbfgs_maxiter` и
+`validation`. `suggest_int` выбирает сид от 0 до 56854, число шагов Adam и
+лимит итераций L-BFGS от 300 до 3000.
 `adam_epochs` применяется к `stages.adam.trainer.epochs`, а
 `lbfgs_maxiter` к `stages.lbfgs.trainer.maxIter` при наличии этих стадий.
 `warmup` выполняется по конфигу задачи.
+
+Диапазоны архитектуры читаются из `tune_config.model.<метка>`. В готовых
+профилях `count_layers` задаёт от 1 до 10 скрытых слоёв, `width` задаёт
+ширину каждого слоя от 1 до 30. Входная и выходная ширины берутся из
+`models.<метка>.features`. Профили можно переопределять по отдельности.
+Если для новой метки из `models` нет своего профиля, применяется
+`tune_config.model.default`.
 
 Пайплайн строится один раз. Каждый trial заменяет модель, обучающие
 выборки и нужные тренеры, вызывает `commit()` и запускает граф. Optuna
@@ -710,7 +723,9 @@ Study создаётся в памяти со стандартным сэмпл�
 
 ```bash
 uv run python -m experiments.pinn.tune --config-name burgers \
-  device=cpu tune_config.model=mlp tune_config.n_trials=2 \
+  device=cpu tune_config.model_name=mlp tune_config.n_trials=2 \
+  'tune_config.model.mlp.count_layers={min:1,max:2}' \
+  'tune_config.model.mlp.width={min:4,max:8}' \
   'domain.steps=[12,12]' samples.initial.count=8 samples.boundary.count=8 \
   samples.pde.count=16 stages.warmup.trainer.epochs=1 \
   'tune_config.adam_epochs={low:1,high:2}' \
@@ -719,13 +734,13 @@ uv run python -m experiments.pinn.tune --config-name burgers \
 
 ### Подбор для нескольких моделей и применение результата
 
-Метка из `tune_config.model` выбирает тип сети и её исходные параметры. Optuna
-меняет скрытые слои внутри этого типа. Для сравнения всех моделей в задаче
-можно передать Hydra несколько меток через multirun.
+Метка из `tune_config.model_name` выбирает тип сети, исходные параметры и
+диапазоны её архитектуры. Для сравнения всех моделей можно передать Hydra
+несколько меток через multirun.
 
 ```bash
 uv run python -m experiments.pinn.tune -m --config-name transport \
-  'tune_config.model=kan_spline,kan_cheby,mlp' 'checkpoint.load=[]'
+  'tune_config.model_name=kan_spline,kan_cheby,mlp' 'checkpoint.load=[]'
 ```
 
 Hydra создаёт по одному запуску на метку. Каждый запуск делает
@@ -781,11 +796,112 @@ uv run python -m experiments.pinn.signif --config-name burgers \
 с отдельными источниками точек. `tune_config.validation.count` задаёт
 число внутренних точек, `initial_count` и `boundary_count` — начальные
 точки и граничные пары. `null` означает полную соответствующую часть.
-Сид `tune_config.validation.seed` по умолчанию равен 2049. Потери трёх
+Сид `tune_config.validation.seed` по умолчанию равен 66666. Потери трёх
 условий суммируются с весом 1 для каждого. Проверочные точки по стандартным
 настройкам одинаковы во всех trials и могут пересекаться с обучающими.
 `signif.py` фиксирует все разрешённые параметры проверочной выборки
 до смены сида обучения. `tune.py` повторно использует кэш проверочных узлов.
+
+### Исследование Sobol с SQLite
+
+`python -m experiments.pinn.importance` создаёт отдельное исследование Optuna
+для каждой пары задача–модель. Настройки запуска задаются в
+`experiments/src/experiments/pinn/conf/importance.yaml`. Файл включает все пять
+задач и все объявленные в каждой из них модели. Исследование запускается на CUDA
+и рассчитывает оценки обоими методами.
+
+```bash
+uv run --locked --package experiments --extra fanova \
+  python -m experiments.pinn.importance \
+  --config experiments/src/experiments/pinn/conf/importance.yaml
+```
+
+В файле `tasks` перечисляет имена YAML задач, `models` — метки из `models`
+в этих задачах. `models: null` выбирает все модели каждой задачи.
+`database`, `evaluators`, `target_quantile` и `max_trials` управляют
+хранением и оценкой. Относительные пути считаются от рабочего каталога.
+`pipeline` содержит параметры Hydra в виде вложенного YAML. Они накладываются
+на конфиг каждой выбранной задачи. В `overrides` можно записать отдельные
+выражения Hydra, например выбор опции группы. Аргументы командной строки имеют
+приоритет над полями файла, а переопределения после `--` — над секциями
+`pipeline` и `overrides` из YAML.
+
+Модели обучаются с новой инициализации. Модуль сохраняет результаты
+испытаний и оценки важности в SQLite. Параметры также доступны целиком
+из командной строки.
+
+```bash
+uv run --package experiments python -m experiments.pinn.importance \
+  --tasks burgers transport --models mlp kan_spline \
+  --database outputs/importance.sqlite3 -- device=cuda
+```
+
+Для Sobol используется SciPy. По умолчанию важность считает PED-ANOVA.
+Если нужен fANOVA, подключи дополнительную зависимость `fanova`, которая
+устанавливает scikit-learn.
+
+```bash
+uv run --package experiments --extra fanova python -m experiments.pinn.importance \
+  --tasks transport --models mlp --evaluators fanova pedanova \
+  --database outputs/importance.sqlite3 -- device=cuda
+```
+
+`QMCSampler` использует `qmc_type="sobol"`, `scramble=True`, `seed=42`
+и `RandomSampler(seed=42)` как independent sampler. В штатном запуске
+первое испытание поступает из RandomSampler, затем идут точки Соболя.
+Выборка растёт накопительно и оценивается после 129, 257, 385, 513, 641, 769,
+897 и 1025 испытаний. Каждый следующий вызов `study.optimize()` добавляет
+128 испытаний. `--max-trials` позволяет завершить короткий прогон на
+заданном числе испытаний и сохранить оценку на этом рубеже.
+
+В каждом испытании `n_layers` и `width` берутся из профиля
+`tune_config.model.<метка>`. Все скрытые слои имеют одинаковую ширину.
+Входная и выходная ширины остаются такими же, как в исходном `features`.
+Из общего `tune_config` берутся числовые диапазоны сида, бюджета Adam
+и лимита L-BFGS. Бюджеты оптимизаторов подбираются для активных стадий.
+`tune_config.validation` задаёт фиксированную выборку для метрики.
+
+Для KAN блок `tune_config.model.<метка>.initializer` задаёт поиск параметров
+инициализации. `initScheme` выбирается из `default`, `baseline`, `lecun`,
+`glorot` и `power_law`. У B-spline KAN показатель `initAlpha` выбирается
+от 0.1 до 0.5, `initBeta` — от 0.5 до 1.5. У Chebyshev KAN из показателей
+используется `initBeta` с тем же диапазоном. У MLP в коде задана схема Xavier.
+
+Показатели влияют на начальные веса при `power_law`. Если этот вариант
+входит в исследование, значения показателей сохраняются во всех испытаниях,
+чтобы состав параметров Sobol оставался постоянным. Для отдельной оценки
+показателей зафиксируй схему, например через
+`'tune_config.model.kan_spline.initializer.initScheme=[power_law]'`.
+Чтобы продолжить прежнее исследование KAN с фиксированной инициализацией,
+используй `tune_config.model.<метка>.initializer=null` с прежними
+настройками модели и тем же файлом SQLite.
+
+Для пары строится один граф и переиспользуются сетка и узлы валидации.
+Прямой проход по полной сетке, графики и чекпойнты исключены из
+исследования. Испытания идут последовательно на выбранном устройстве.
+Для настройки расхода памяти можно менять `samples.pde.count`,
+`tune_config.validation.count` и `dtype` через Hydra. Такие изменения
+влияют на результаты и создают отдельное исследование в той же базе.
+
+Повторный запуск с тем же файлом SQLite и конфигурацией продолжает
+исследование и дописывает недостающие оценки на соответствующих префиксах
+испытаний. Уже сохранённые оценки пропускаются. Рубежи считаются по точкам
+поиска. Испытание с нечисловой проверочной потерей помечается как прерванное,
+а для расчёта важности используются завершённые испытания с конечной потерей.
+Число пригодных испытаний хранится отдельно в `n_complete`. При отсутствии
+достаточного разброса потерь сохраняется пустой результат. Опция
+`--target-quantile` задаёт долю лучших испытаний для PED-ANOVA, по умолчанию 0.25.
+
+В стандартных таблицах Optuna хранятся испытания, параметры, потери и
+состояния. Таблица `qmc_importance` хранит по одному снимку на сочетание
+исследования, рубежа и настроек метода. Представление
+`qmc_parameter_importance` раскрывает снимки в строки по гиперпараметрам.
+
+```sql
+SELECT task, model_name, n_trials, n_complete, evaluator, parameter, importance
+FROM qmc_parameter_importance
+ORDER BY task, model_name, n_trials, evaluator, importance DESC;
+```
 
 ## 8. Где искать реализацию
 
@@ -797,6 +913,7 @@ uv run python -m experiments.pinn.signif --config-name burgers \
 | `experiments/src/experiments/pinn/nodes.py`, `ops.py` | Фабрики Hydra, области, профили, условия, модели и операции эксперимента. |
 | `experiments/src/experiments/pinn/conf/`, `genconf.py` | YAML задач и опций, генерация шаблонов. |
 | `experiments/src/experiments/pinn/tune.py`, `signif.py` | Optuna, критерий валидации, кэширование trial и исследование важности. |
+| `experiments/src/experiments/pinn/importance.py` | Исследования Sobol по парам задача–модель, возобновление и снимки важности в SQLite. |
 | `packages/pinn_platform/src/pinn_platform/conf/configuration.py` | Декоратор, кодеки, регистрация схем и запись YAML. |
 | `packages/pinn_platform/src/pinn_platform/core/` | `artifact.py` хранит данные, `node.py` разрешает входы и кэширует результат, `pipeline.py` управляет DAG, `groupsystem.py` реализует пути и группы. |
 | `packages/pinn_platform/src/pinn_platform/operation/` | `_operation.py` определяет интерфейс, `producer.py` выпускает модели, сетки и функции, `converter.py` выбирает данные, `condition.py` считает потери, `pde.py` задаёт формулы. |
@@ -829,7 +946,7 @@ Optuna вычисляет `ValidationScore` из `experiments.pinn.tune`. Пре
 | `checkpoint.load names unknown models` | После исключения модели через `~models.<label>` обнови и `checkpoint.load`. |
 | Окно срезов задерживает завершение | Задай `plots.slices.show=false`. Запись изображений управляется `plotDir`. |
 | `Pipeline.run: call commit() after replacing nodes` | После замен вызови `commit()` перед запуском. Убедись, что имена выходов совместимы с прежним узлом. |
-| `study model ... is not selected` | Задай модель из `cfg.models` соответствующим параметром `tune_config.model` или `signif_config.model`. |
+| `study model ... is not selected` | Задай модель из `cfg.models` параметром `tune_config.model_name` или `signif_config.model`. |
 | `study requires training ...` | Убери выбранную модель из `checkpoint.load`. Для стандартного запуска Optuna на `transport` задай `'checkpoint.load=[]'`. |
 
 Для трассировки ошибок внутри Hydra установи `HYDRA_FULL_ERROR=1`.

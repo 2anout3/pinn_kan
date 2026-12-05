@@ -228,8 +228,10 @@ def _addTraining(
     label: str,
     model: NodeInput,
     stages: dict[str, PipelineNode],
+    *,
+    withPlots: bool,
 ) -> tuple[NodeInput, dict[str, PipelineNode]]:
-    """Создаёт цепочку тренеров по расписанию и график их потерь.
+    """Создаёт цепочку тренеров по расписанию и при необходимости график их потерь.
 
     Каждый тренер получает модель предыдущей стадии. Возвращает ссылку на
     обученную модель и узлы тренеров по стадиям. Размещает их в группе текущей модели.
@@ -245,7 +247,7 @@ def _addTraining(
         )
         model = (trainers[stage], "model")
 
-    if trainers:
+    if withPlots and trainers:
         place(
             pipe,
             "loss_plot",
@@ -264,13 +266,15 @@ def _addModel(
     env: dict[str, Any],
     domain: PipelineNode,
     stages: dict[str, PipelineNode],
+    *,
+    withPlots: bool,
 ) -> NodeInput:
-    """Создаёт ветку модели в `root/models/<label>` и возвращает ссылку на значения оценки.
+    """Создаёт ветку модели в `root/models/<label>`.
 
     После создания модели загружает веса или обучает модель и сохраняет веса
-    при включённом сохранении. Затем вычисляет решение на сетке области."""
+    при включённом сохранении. При построении графиков возвращает значения
+    решения на сетке, иначе возвращает выход модели."""
     pipe = built.pipe
-    path = _checkpointPath(cfg, label)
     with pipe.group(ROOT / "models" / label):
         model = place(pipe, "model", make(cfg.models[label], **env))
         built.models[label] = model
@@ -278,16 +282,20 @@ def _addModel(
 
         if label in cfg.checkpoint.load:
             # the model is created by its config and gets the saved weights; no training
+            path = _checkpointPath(cfg, label)
             load = nodes.loadCheckpoint(path, cfg.checkpoint.strict)
             current: NodeInput = (place(pipe, "load", load, model=(model, "model")), "model")
             built.loaded[label] = path
         else:
             current, built.trainers[label] = _addTraining(
-                pipe, cfg, label, (model, "model"), stages
+                pipe, cfg, label, (model, "model"), stages, withPlots=withPlots
             )
             if cfg.checkpoint.save:
+                path = _checkpointPath(cfg, label)
                 current = (place(pipe, "save", nodes.saveCheckpoint(path), model=current), "model")
 
+        if not withPlots:
+            return current
         evaluation = place(
             pipe, "evaluation", make(cfg.evaluator), domain=(domain, "domain"), model=current
         )
@@ -309,7 +317,8 @@ def _addPlots(
             )
 
 
-def buildPipeline(cfg: DictConfig) -> Built:
+def buildPipeline(cfg: DictConfig, *, withPlots: bool = True) -> Built:
+    """Собирает граф. При `withPlots=False` пропускает предсказания на сетке и графики."""
     _validate(cfg)
     env = environment(cfg)
     built = Built(env, Pipeline())
@@ -317,8 +326,12 @@ def buildPipeline(cfg: DictConfig) -> Built:
     domain, sources = _addData(built.pipe, cfg, env)
     conditions = _addConditions(built.pipe, cfg, sources)
     stages = _addStages(built.pipe, cfg, conditions)
-    values = {label: _addModel(built, cfg, label, env, domain, stages) for label in cfg.models}
-    _addPlots(built.pipe, cfg, domain, values)
+    values = {
+        label: _addModel(built, cfg, label, env, domain, stages, withPlots=withPlots)
+        for label in cfg.models
+    }
+    if withPlots:
+        _addPlots(built.pipe, cfg, domain, values)
     return built
 
 

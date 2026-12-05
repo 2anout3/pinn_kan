@@ -12,7 +12,11 @@ dependencies = [
     "pinn-networks",
     "pinn-platform",
     "optuna>=5.1.0",
+    "scipy",
 ]
+
+[project.optional-dependencies]
+fanova = ["scikit-learn"]
 
 [project.scripts]
 experiments = "experiments.__main__:main"
