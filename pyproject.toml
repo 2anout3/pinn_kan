@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["ruff", "pytest"]
+dev = ["ruff", "pytest", "scipy"]
 
 [tool.ruff]
 line-length = 100
@@ -33,6 +33,7 @@ known-first-party = ["pinn_networks", "pinn_platform", "experiments"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/*/tests"]
+pythonpath = ["."]
 
 [tool.uv.workspace]
 members = ["packages/*", "experiments"]

@@ -325,7 +325,11 @@ class MultiBSplines:
             self._def_nodes[..., 1:], -1, cell_indices
         )
         raw_local_x = (x - interval_left) / (interval_right - interval_left)
-        local_x = raw_local_x.clamp(0.0, 1.0)
+        # Extrapolate only outside the grid. At a knot, keep differentiating
+        # the selected polynomial, even when the normalized coordinate rounds
+        # to 0 or 1. Clamping there loses derivatives of order two and higher.
+        local_x = torch.where(x < interval_left, 0.0, raw_local_x)
+        local_x = torch.where(x > interval_right, 1.0, local_x)
         # `cell_indices + 1` is the index into the padded per-interval
         # polynomial tables (`_repr`, and `_selected_polynomial`'s local
         # `polynomial`) that matches `cell_indices`/`local_x` above: the last
