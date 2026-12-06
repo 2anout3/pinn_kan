@@ -1,6 +1,6 @@
 # Настройки experiments.pinn.importance. Имена задач и метки моделей берутся из этого каталога.
 tasks: [burgers, transport, shallow, dam_break, hydr_jump]
-models: null  # Все модели, объявленные в каждой задаче.
+models: [kan_cheby, mlp]  # Все модели, объявленные в каждой задаче.
 database: outputs/importance.sqlite3
 evaluators: [fanova, pedanova]
 target_quantile: 0.25

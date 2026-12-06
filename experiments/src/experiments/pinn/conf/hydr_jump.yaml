@@ -6,7 +6,7 @@ defaults:
   - boundary: hydraulic_jump
   - model@models.kan_spline: kan_bsplines
   - model@models.kan_cheby: chebykan
-  # - model@models.mlp: mlp
+  - model@models.mlp: mlp
   - _self_
 
 dam: {position: 0.0, heightLeft: 1.0, heightRight: 2.0}
@@ -27,8 +27,8 @@ models:
     gridUpdateUntil: 1700
   kan_cheby:
     features: [2, 13, 11, 7, 5, 3, 2]
-  # mlp:
-  #   features: [2, 65, 55, 45, 35, 30, 25, 15, 10, 2]
+  mlp:
+    features: [2, 65, 55, 45, 35, 30, 25, 15, 10, 2]
 
 plots:
   solution: {outputNames: [h, q]}
@@ -47,5 +47,5 @@ stages:
     condition: {weights: '${stages.adam.condition.weights}'}
     trainer: {maxIter: 2000}
 
-checkpoint:
-  load: [kan_spline, kan_cheby]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]
+# checkpoint:
+  # load: [kan_spline, kan_cheby]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]
