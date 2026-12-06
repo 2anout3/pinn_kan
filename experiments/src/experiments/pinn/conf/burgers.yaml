@@ -15,9 +15,9 @@ boundary: {value: 0.0}
 
 models:
   kan_spline:
-    features: [2, 11, 9, 7, 5, 3, 1]
+    features: [2, 3, 5, 6, 7, 1]
     gridUpdateEvery: 250
-    gridUpdateUntil: 1700
+    gridUpdateUntil: 1501
   kan_cheby:
     features: [2, 13, 11, 9, 7, 5, 3, 1]
   mlp:
