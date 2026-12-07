@@ -8,6 +8,8 @@ defaults:
   - model@models.kan_spline: kan_bsplines
   - model@models.kan_cheby: chebykan
   - model@models.mlp: mlp
+  - model@models.imp_mlp: imp_mlp
+  - model@models.imp_cheby: imp_cheby
   - _self_
 
 domain: {start: [0.0, 0.0], end: [5.0, 6.0], steps: [501, 601]}
@@ -21,6 +23,18 @@ stages:
     trainer:
       maxIter: 3000
 
+model_presets:
+  imp_mlp:
+    features: [2, 65, 65, 65, 65, 65, 65, 65, 1]
+    seed: 49941
+    trainers: {adam: {epochs: 2880}, lbfgs: {maxIter: 2571}}
+  imp_cheby:
+    features: [2, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 1]
+    initScheme: glorot
+    initBeta: 0.8620086833834648
+    seed: 43536
+    trainers: {adam: {epochs: 839}, lbfgs: {maxIter: 2530}}
+
 models:
   kan_spline:
     features: [2, 3, 5, 6, 7, 1]
@@ -28,8 +42,10 @@ models:
     gridUpdateUntil: 1501
   kan_cheby:
     features: [2, 13, 11, 7, 5, 3, 1]
+    # features: [2, 13, 11, 7, 5, 3, 1]
   mlp:
     features: [2, 65, 55, 45, 35, 30, 25, 15, 10, 1]
+
 
 plots:
   solution: {outputNames: [u]}
@@ -39,4 +55,4 @@ plots:
     show: true
 
 checkpoint:
-  load: [kan_spline, kan_cheby, mlp]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]
+  load: [mlp, kan_cheby, kan_spline]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]

@@ -36,6 +36,40 @@ def evaluate_with_linear_extension(
     return values + distance * derivative, derivative
 
 
+def layer_reference(
+    points: np.ndarray,
+    grid: np.ndarray,
+    degree: int,
+    weights: np.ndarray,
+    coefficients: np.ndarray,
+    scales: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Суммирует вклад каждого входа и каждой базисной функции слоя с tanh."""
+    points = np.asarray(points, dtype=np.float64)
+    outputs, inputs, basis_size = coefficients.shape
+    values = np.zeros((len(points), outputs))
+    jacobian = np.zeros((len(points), outputs, inputs))
+    for feature in range(inputs):
+        x = points[:, feature]
+        knots = shifted_knots(grid[:, feature], degree)
+        basis, derivative = evaluate_with_linear_extension(basis_reference(knots, degree), x)
+        activation = np.tanh(x)
+        for output in range(outputs):
+            spline = sum(
+                coefficients[output, feature, order] * basis[:, order]
+                for order in range(basis_size)
+            )
+            spline_derivative = sum(
+                coefficients[output, feature, order] * derivative[:, order]
+                for order in range(basis_size)
+            )
+            weight = weights[output, feature]
+            scale = scales[output, feature]
+            values[:, output] += weight * activation + scale * spline
+            jacobian[:, output, feature] = weight * (1 - activation**2) + scale * spline_derivative
+    return values, jacobian
+
+
 def probe_points(nodes: np.ndarray) -> np.ndarray:
     """Возвращает узлы, ближайшие представимые точки в области и середины интервалов."""
     return np.unique(

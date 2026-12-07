@@ -6,7 +6,10 @@ defaults:
   - initial: shallow_wave
   - boundary: periodic
   - model@models.kan_spline: kan_bsplines
+  - model@models.kan_cheby: chebykan
   - model@models.mlp: mlp
+  - model@models.imp_mlp: imp_mlp
+  - model@models.imp_cheby: imp_cheby
   - _self_
 
 gravity: 10.0
@@ -14,11 +17,26 @@ domain: {start: [0.0, 0.0], end: [3.0, 10.0], steps: [201, 201]}
 pde: {gravity: '${gravity}'}
 initial: {gravity: '${gravity}', spaceStart: '${domain.start[1]}', spaceEnd: '${domain.end[1]}'}
 
+
+model_presets:
+  imp_mlp:
+    features: [2, 65, 65, 65, 65, 65, 65, 65, 2]
+    seed: 49941
+    trainers: {adam: {epochs: 2880}, lbfgs: {maxIter: 2571}}
+  imp_cheby:
+    features: [2, 24, 2]
+    initScheme: default
+    initBeta: 0.823684343136847
+    seed: 27496
+    trainers: {adam: {epochs: 744}, lbfgs: {maxIter: 723}}
+
 models:
   kan_spline:
     features: [2, 13, 11, 9, 7, 5, 3, 2]
     gridUpdateEvery: 250
     gridUpdateUntil: 1700
+  kan_cheby:
+    features: [2, 13, 11, 9, 7, 5, 3, 2]
   mlp:
     features: [2, 65, 55, 45, 35, 30, 25, 15, 10, 2]
 
@@ -27,3 +45,6 @@ plots:
   slices:
     outputNames: [h, q]
     times: [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0]
+
+checkpoint:
+  load: [mlp, kan_cheby, kan_spline]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]

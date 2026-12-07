@@ -8,6 +8,7 @@ defaults:
   - model@models.kan_spline: kan_bsplines
   - model@models.kan_cheby: chebykan
   - model@models.mlp: mlp
+  - model@models.imp_cheby: imp_cheby
   - _self_
 
 dam: {position: 1.0, heightLeft: 1.5, heightRight: 0.5}
@@ -20,18 +21,34 @@ samples:
   initial: {count: null}  # the whole line t = 0
   pde: {count: 16384}
 
+model_presets:
+  imp_cheby:
+    features: [2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2]
+    initScheme: glorot
+    initBeta: 0.7634277306497097
+    seed: 1988
+    trainers: {adam: {epochs: 2985}, lbfgs: {maxIter: 2681}}
+
 models:
   kan_spline:
-    features: [2, 13, 11, 9, 7, 5, 3, 2]
+    features: [2, 3, 5, 6, 7, 2]
     gridUpdateEvery: 250
     gridUpdateUntil: 1700
+    # features: [2, 13, 11, 9, 7, 5, 3, 2]
+    # gridUpdateEvery: 250
+    # gridUpdateUntil: 1700
   kan_cheby:
-    features: [2, 13, 11, 9, 7, 5, 3, 2]
+    features: [2, 13, 11, 7, 5, 3, 2]
+    # features: [2, 13, 11, 9, 7, 5, 3, 2]
   mlp:
     features: [2, 65, 55, 45, 35, 30, 25, 15, 10, 2]
+
 
 plots:
   solution: {outputNames: [h, q]}
   slices:
     outputNames: [h, q]
     times: [0.0, 0.06, 0.13, 0.2]
+
+checkpoint:
+  load: [mlp, kan_cheby, kan_spline]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]

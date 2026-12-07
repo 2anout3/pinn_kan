@@ -21,7 +21,7 @@ from typing import Any
 
 import torch
 from hydra.utils import instantiate
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 from experiments.pinn import nodes
 from pinn_platform.core import NodeInput, Operation, Path, Pipeline, PipelineNode
@@ -29,6 +29,11 @@ from pinn_platform.core import NodeInput, Operation, Path, Pipeline, PipelineNod
 log = logging.getLogger(__name__)
 
 ROOT = Path.parse("root")
+
+# seedTraining берёт первый 32-битный сид для модели, затем сиды для выборок.
+OmegaConf.register_new_resolver(
+    "trial_model_seed", lambda seed: random.Random(seed).getrandbits(32), replace=True
+)
 
 
 def place(pipe: Pipeline, name: str, operation: Operation, **inputs: NodeInput) -> PipelineNode:
@@ -222,6 +227,14 @@ def _addStages(
     return stages
 
 
+def trainerConfig(cfg: DictConfig, label: str, stage: str) -> DictConfig:
+    """Накладывает настройки тренера выбранной модели поверх настроек стадии."""
+    trainer = cfg.stages[stage].trainer
+    preset = cfg.get("model_presets", {}).get(label, {})
+    overrides = preset.get("trainers", {}).get(stage)
+    return OmegaConf.merge(trainer, overrides) if overrides else trainer
+
+
 def _addTraining(
     pipe: Pipeline,
     cfg: DictConfig,
@@ -239,7 +252,7 @@ def _addTraining(
         trainers[stage] = place(
             pipe,
             stage,
-            make(cfg.stages[stage].trainer, modelName=label),
+            make(trainerConfig(cfg, label, stage), modelName=label),
             model=model,
             condition=(stages[stage], "condition"),
         )

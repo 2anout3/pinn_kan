@@ -1,0 +1,6 @@
+defaults:
+  - mlp
+  - _self_
+
+features: ${model_presets.imp_mlp.features}
+seed: ${trial_model_seed:${model_presets.imp_mlp.seed}}

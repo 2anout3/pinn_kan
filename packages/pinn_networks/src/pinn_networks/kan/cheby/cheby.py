@@ -116,7 +116,9 @@ class ChebyKANLayer(nn.Module):
     def _to_unit_interval(self, x: torch.Tensor) -> torch.Tensor:
         if self._squash:
             return torch.tanh(x)
-        return (2.0 * x - (self._low + self._high)) / (self._high - self._low)
+        # Subtract the lower bound before scaling to preserve narrow intervals
+        # whose endpoints are large compared with the interval width.
+        return 2.0 * ((x - self._low) / (self._high - self._low)) - 1.0
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         basis = chebyshev_basis(self._to_unit_interval(x), self._degree)

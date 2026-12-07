@@ -53,17 +53,24 @@ class BurgersPDEProducer(PDETransformProducer):
 
 
 class TransportPDEProducer(PDETransformProducer):
-    """Невязка переноса с переменной скоростью `u_t + cos(pi x) u_x = 0`. Выход `(u,)`."""
+    """Невязка переноса. При `speed=None` скорость равна `cos(pi x)`."""
+
+    def __init__(self, speed: float | None = None):
+        self._speed = speed
 
     @override
     def pde(self, y: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         _checkOutputs(type(self).__name__, y, 1)
         d = jacobian(y, x)
-        return d[..., 0, 0:1] + torch.cos(torch.pi * x[..., 1:2]) * d[..., 0, 1:2]
+        speed = torch.cos(torch.pi * x[..., 1:2]) if self._speed is None else self._speed
+        return d[..., 0, 0:1] + speed * d[..., 0, 1:2]
 
     @override
     def getMeta(self) -> dict[str, Any]:
-        return {"name": type(self).__name__, "equations": ["transport"]}
+        meta = {"name": type(self).__name__, "equations": ["transport"]}
+        if self._speed is not None:
+            meta["speed"] = self._speed
+        return meta
 
 
 class ShallowWaterPDEProducer(PDETransformProducer):

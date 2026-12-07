@@ -1,28 +1,17 @@
 import numpy as np
 import pytest
 from hydra import compose, initialize_config_module
-from scipy.interpolate import BSpline
 
 import experiments.pinn.__main__  # noqa: F401  # Регистрирует резолвер и схемы Hydra.
 from experiments.pinn.build import ROOT, buildPipeline
-from verification.bspline_reference import evaluate_with_linear_extension, shifted_knots
+from verification.bspline_reference import layer_reference
 
 
 def reference_layer(points, layer, degree):
     state = {name: tensor.numpy() for name, tensor in layer.state_dict().items()}
-    grid = state["_grid"]
-    weights = state["_bias"]
-    coefficient = state["_coef"]
-    scale = state["_splineScale"]
-    activation = np.tanh(points)
-    value = activation @ weights.T
-    jacobian = (1 - activation[:, None, :] ** 2) * weights
-    for feature in range(points.shape[1]):
-        spline = BSpline(shifted_knots(grid[:, feature], degree), coefficient[:, feature].T, degree)
-        edge_value, edge_derivative = evaluate_with_linear_extension(spline, points[:, feature])
-        value += edge_value * scale[:, feature]
-        jacobian[:, :, feature] += edge_derivative * scale[:, feature]
-    return value, jacobian
+    return layer_reference(
+        points, state["_grid"], degree, state["_bias"], state["_coef"], state["_splineScale"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -47,6 +36,7 @@ def test_hydra_pipeline_evaluates_bspline_kan(
                 "evaluator.batchSize=7",
                 "schedule=[]",
                 "checkpoint.dir=checkpoints",
+                "checkpoint.load=[]",
                 "checkpoint.save=false",
                 "plotDir=null",
                 "plots.slices.show=false",

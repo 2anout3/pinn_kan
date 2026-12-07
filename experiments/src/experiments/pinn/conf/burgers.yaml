@@ -7,10 +7,24 @@ defaults:
   - boundary: constant
   - model@models.kan_spline: kan_bsplines
   - model@models.mlp: mlp
+  - model@models.imp_mlp: imp_mlp
+  - model@models.imp_cheby: imp_cheby
   - _self_
 
 domain: {start: [0.0, -1.0], end: [1.0, 1.0], steps: [201, 201]}
 boundary: {value: 0.0}
+
+model_presets:
+  imp_mlp:
+    features: [2, 48, 48, 48, 48, 48, 48, 48, 1]
+    seed: 753
+    trainers: {adam: {epochs: 1318}, lbfgs: {maxIter: 2823}}
+  imp_cheby:
+    features: [2, 20, 20, 20, 20, 20, 1]
+    initScheme: default
+    initBeta: 0.9658707631751895
+    seed: 30857
+    trainers: {adam: {epochs: 2214}, lbfgs: {maxIter: 2754}}
 
 models:
   kan_spline:
@@ -20,8 +34,12 @@ models:
   mlp:
     features: [2, 65, 55, 45, 35, 30, 25, 15, 10, 1]
 
+
 plots:
   solution: {outputNames: [u]}
   slices:
     outputNames: [u]
     times: [0.0, 0.2, 0.28, 0.31, 0.35, 0.4, 0.5, 0.75, 1.0]
+
+checkpoint:
+  load: [mlp, kan_cheby, kan_spline]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]

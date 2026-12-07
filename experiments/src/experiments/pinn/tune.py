@@ -22,6 +22,7 @@ from experiments.pinn.build import (
     replace,
     seedTraining,
     setup,
+    trainerConfig,
 )
 from pinn_platform.core import Artifact, OpArg, Operation, PipelineNode
 
@@ -86,6 +87,13 @@ def prepareStudyConfig(cfg: DictConfig, label: str) -> DictConfig:
         for name in list(cfg.models):
             if name != label:
                 del cfg.models[name]
+    preset = cfg.get("model_presets", {}).get(label, {})
+    if "trainers" in preset:
+        # Исследование оставляет одну модель и меняет её эффективные настройки стадий.
+        for stage in cfg.schedule:
+            cfg.stages[stage].trainer = trainerConfig(cfg, label, stage)
+        with open_dict(preset):
+            del preset.trainers
     cfg.checkpoint.load = []
     cfg.checkpoint.save = False
     cfg.plotDir = None

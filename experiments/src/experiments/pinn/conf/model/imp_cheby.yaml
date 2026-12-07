@@ -1,0 +1,8 @@
+defaults:
+  - chebykan
+  - _self_
+
+features: ${model_presets.imp_cheby.features}
+seed: ${trial_model_seed:${model_presets.imp_cheby.seed}}
+initScheme: ${model_presets.imp_cheby.initScheme}
+initBeta: ${model_presets.imp_cheby.initBeta}

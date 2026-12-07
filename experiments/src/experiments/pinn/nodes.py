@@ -111,8 +111,8 @@ def burgersPDE() -> Operation:
 
 
 @hydra_config(name="transport", group="pde")
-def transportPDE() -> Operation:
-    return TransportPDEProducer()
+def transportPDE(speed: float | None = None) -> Operation:
+    return TransportPDEProducer(speed)
 
 
 @hydra_config(name="shallow_water", group="pde")
