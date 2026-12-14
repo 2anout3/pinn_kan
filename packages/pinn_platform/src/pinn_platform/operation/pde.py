@@ -2,8 +2,8 @@
 
 Функция `pde(y, x)` получает предсказания `y` формы `(..., outputs)`
 в точках `x` формы `(..., 2)` со столбцами `(t, x)`. Она возвращает
-невязки формы `(..., equations)`. Для `x` должны вычисляться градиенты,
-а `y` должно быть получено из `x` (см. `PDECondition`).
+невязки формы `(..., equations)`. Координаты `x` и предсказания `y` должны
+поддерживать вычисление градиентов (см. `PDECondition`).
 """
 
 from typing import Any, override
@@ -17,8 +17,15 @@ def jacobian(y: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
     """Вычисляет производные `dy_i/dx_j` в каждой точке с формой `(..., outputs, inputs)`.
 
     Граф сохраняется через `create_graph=True`, чтобы вычислить градиенты невязки
-    по параметрам модели. Для компоненты, независимой от `x`, производные равны нулю.
+    по параметрам модели. Выход `y` должен иметь `requires_grad=True`. Для
+    дифференцируемой компоненты, независимой от `x`, производные равны нулю.
     """
+    if not y.requires_grad:
+        raise RuntimeError(
+            "jacobian requires model outputs with requires_grad=True. "
+            "Compute predictions with autograd enabled and keep their graph."
+        )
+
     rows = [
         torch.autograd.grad(
             y[..., i],

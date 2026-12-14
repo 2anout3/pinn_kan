@@ -11,7 +11,9 @@ from scipy.interpolate import BSpline
 
 from verification.bspline_reference import shifted_knots
 from verification.grid_transfer_cases import (
+    CONTROL_SEED,
     DEGREE,
+    INTERVALS,
     control_points,
     make_spline_layer,
     update_batches,
@@ -41,6 +43,7 @@ def lost_breakpoints(original_grid: np.ndarray, new_grid: np.ndarray, spline: BS
 @torch.no_grad()
 def run_case(distribution: str, points: torch.Tensor, *, piecewise: bool) -> list[dict]:
     layer = make_spline_layer(piecewise=piecewise)
+    parameter_count = sum(p.numel() for p in layer.parameters() if p.requires_grad)
     grid = layer.get_buffer("_grid")[:, 0]
     original_grid = grid.numpy().copy()
     original_spline = BSpline(
@@ -86,6 +89,12 @@ def run_case(distribution: str, points: torch.Tensor, *, piecewise: bool) -> lis
         result.append(
             {
                 "function": "piecewise_cubic" if piecewise else "affine",
+                "architecture": "kan_spline",
+                "degree": DEGREE,
+                "intervals": INTERVALS,
+                "parameters": parameter_count,
+                "dtype": str(points.dtype).removeprefix("torch."),
+                "control_seed": CONTROL_SEED,
                 "distribution": distribution,
                 "input_points": len(points),
                 "unique_inputs": unique_count,
@@ -103,9 +112,60 @@ def run_case(distribution: str, points: torch.Tensor, *, piecewise: bool) -> lis
     return result
 
 
+def plot_transfer_errors(rows: list[dict], path: Path) -> None:
+    import matplotlib.pyplot as plt
+
+    labels = {
+        "uniform": "Равномерная",
+        "nonuniform": "Неравномерная",
+        "repeated": "Повторы",
+        "concentrated": "Узкий участок",
+        "two_values": "Два значения",
+        "constant": "Константа",
+        "singleton": "Одна точка",
+    }
+    positions = np.arange(len(labels))
+    figure, panels = plt.subplots(1, 2, figsize=(11, 4), sharey=True, layout="constrained")
+    for panel, function, title in zip(
+        panels,
+        ("affine", "piecewise_cubic"),
+        ("Аффинная функция", "Кусочно-кубический сплайн"),
+        strict=True,
+    ):
+        for domain, label, marker, offset in (
+            ("original", "Исходная область", "o", -0.10),
+            ("common", "Пересечение областей", "x", 0.10),
+        ):
+            series = {
+                row["distribution"]: row["relative_l2"]
+                for row in rows
+                if row["function"] == function and row["control_domain"] == domain
+            }
+            panel.plot(
+                positions + offset,
+                [series[name] for name in labels],
+                linestyle="none",
+                marker=marker,
+                label=label,
+            )
+        panel.set_title(title)
+        panel.set_xticks(positions, labels.values(), rotation=35, ha="right")
+        panel.grid(axis="y", alpha=0.25)
+    maximum_error = max(row["relative_l2"] for row in rows)
+    panels[0].set_yscale("symlog", linthresh=1e-16)
+    panels[0].set_ylim(-3e-17, max(1e-15, 2 * maximum_error))
+    panels[0].set_ylabel("Относительная L2-ошибка")
+    panels[1].legend()
+    figure.suptitle("Ошибка переноса при обновлении B-сплайновой сетки")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(path, dpi=150)
+    plt.close(figure)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path, help="путь к отчёту, по умолчанию CSV пишется в stdout")
+    parser.add_argument("--plot", type=Path, help="график ошибок переноса")
     args = parser.parse_args()
     torch.set_num_threads(1)
     rows = [
@@ -125,6 +185,8 @@ def main() -> int:
     else:
         with args.csv.open("w", encoding="utf-8", newline="") as stream:
             write_rows(stream)
+    if args.plot is not None:
+        plot_transfer_errors(rows, args.plot)
 
     return int(not all(row["passed"] for row in rows))
 

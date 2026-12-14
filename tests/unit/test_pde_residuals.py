@@ -67,13 +67,13 @@ def test_shallow_water_constant_state(points):
     torch.testing.assert_close(ShallowWaterPDEProducer().pde(y, points), torch.zeros_like(y))
 
 
-@pytest.mark.xfail(strict=True, raises=RuntimeError, reason="jacobian requires an autograd output")
-def test_detached_constant_state_has_zero_residual():
+def test_shallow_water_rejects_output_without_gradients():
     points = torch.tensor([[0.2, 0.4]], dtype=torch.float64, requires_grad=True)
     state = points.new_tensor([[2.0, 0.7]])
-    torch.testing.assert_close(
-        ShallowWaterPDEProducer().pde(state, points), torch.zeros_like(state)
-    )
+    with pytest.raises(
+        RuntimeError, match="jacobian requires model outputs with requires_grad=True"
+    ):
+        ShallowWaterPDEProducer().pde(state, points)
 
 
 def test_shallow_water_both_nonzero_residuals_and_mse(points, record_property):

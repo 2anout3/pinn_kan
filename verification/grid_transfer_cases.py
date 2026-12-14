@@ -8,6 +8,7 @@ from verification.bspline_reference import shifted_knots
 
 DEGREE = 3
 INTERVALS = 8
+CONTROL_SEED = 742
 
 
 def update_batches() -> dict[str, torch.Tensor]:
@@ -53,5 +54,5 @@ def make_spline_layer(
 
 def control_points(left: float, right: float, count: int) -> torch.Tensor:
     """Стратифицированная выборка, независимая от входов и точек подгонки."""
-    fractions = (np.arange(count) + np.random.default_rng(742).random(count)) / count
+    fractions = (np.arange(count) + np.random.default_rng(CONTROL_SEED).random(count)) / count
     return torch.from_numpy(left + (right - left) * fractions)[:, None]
