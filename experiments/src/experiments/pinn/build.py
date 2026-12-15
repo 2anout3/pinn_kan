@@ -3,8 +3,8 @@
     root/data/       область → её части → выборки → источники тензоров
     root/problem/    PDE, функция потерь, начальное, граничное и PDE-условия
     root/stages/     по одному взвешенному условию на стадию обучения
-    root/models/<m>/ модель → тренеры стадий → сохранение → оценка, график потерь
-                     модель → загрузка → оценка для моделей из checkpoint.load
+    root/models/<m>/ модель → тренеры стадий → сохранение → прогноз и оценка точности
+                     модель → загрузка → прогноз и оценка точности
     root/plots/      общие фигуры решения и срезов для всех моделей
 
 Операции для узлов создают фабрики из `experiments.pinn.nodes`.
@@ -21,10 +21,12 @@ from typing import Any
 
 import torch
 from hydra.utils import instantiate
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 from experiments.pinn import nodes
+from experiments.pinn.ops import FactoryModelProducer
 from pinn_platform.core import NodeInput, Operation, Path, Pipeline, PipelineNode
+from pinn_platform.operation.train import ModelTrainer
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +54,16 @@ def make(cfg: DictConfig, **runtime: Any) -> Operation:
         raise TypeError(
             f"config {cfg.get('_target_')} created {type(operation).__name__}, not an Operation"
         )
+    if isinstance(operation, FactoryModelProducer):
+        operation.configuration = OmegaConf.to_container(cfg, resolve=True)
     return operation
+
+
+def makeTrainer(cfg: DictConfig, label: str, stage: str) -> Operation:
+    trainer = make(cfg, modelName=label)
+    if isinstance(trainer, ModelTrainer):
+        trainer.stageName = stage
+    return trainer
 
 
 @dataclass
@@ -64,13 +75,15 @@ class Built:
     models: dict[str, PipelineNode] = field(default_factory=dict)
     trainers: dict[str, dict[str, PipelineNode]] = field(default_factory=dict)
     loaded: dict[str, str] = field(default_factory=dict)  # model label -> checkpoint path
+    accuracy: dict[str, PipelineNode] = field(default_factory=dict)
+    trained: dict[str, PipelineNode] = field(default_factory=dict)
 
 
 def replace(built: Built, oldNode: PipelineNode, operation: Operation) -> PipelineNode:
     """Меняет операцию и обновляет ссылки на узел. Перед запуском нужен `commit()`."""
     node = PipelineNode(operation, oldNode.inputs.copy())
     built.pipe.replaceNode(oldNode, node, keepIncomingEdges=True)
-    for registry in (built.models, *built.trainers.values()):
+    for registry in (built.models, built.accuracy, built.trained, *built.trainers.values()):
         for name, registered in registry.items():
             if registered is oldNode:
                 registry[name] = node
@@ -239,7 +252,7 @@ def _addTraining(
         trainers[stage] = place(
             pipe,
             stage,
-            make(cfg.stages[stage].trainer, modelName=label),
+            makeTrainer(cfg.stages[stage].trainer, label, stage),
             model=model,
             condition=(stages[stage], "condition"),
         )
@@ -264,8 +277,8 @@ def _addModel(
     env: dict[str, Any],
     domain: PipelineNode,
     stages: dict[str, PipelineNode],
-) -> NodeInput:
-    """Создаёт ветку модели в `root/models/<label>` и возвращает ссылку на значения оценки.
+) -> tuple[NodeInput, NodeInput]:
+    """Возвращает ссылки на прогнозы на области и итоговую модель.
 
     После создания модели загружает веса или обучает модель и сохраняет веса
     при включённом сохранении. Затем вычисляет решение на сетке области."""
@@ -291,7 +304,50 @@ def _addModel(
         evaluation = place(
             pipe, "evaluation", make(cfg.evaluator), domain=(domain, "domain"), model=current
         )
-    return (evaluation, "values")
+        built.trained[label] = current[0]
+    return (evaluation, "values"), current
+
+
+def _addAccuracy(built: Built, cfg: DictConfig, trained: dict[str, NodeInput]) -> None:
+    settings = cfg.get("accuracy")
+    if settings is None or not settings.enabled:
+        return
+
+    from experiments.pinn.reference.accuracy import (
+        AccuracyOptions,
+        EvaluationGrid,
+        ReferenceSource,
+        SolutionEvaluation,
+    )
+    from experiments.pinn.reference.case import build_case
+
+    case = build_case(settings.task, cfg)
+    options = AccuracyOptions(**OmegaConf.to_container(settings.options, resolve=True))
+    if settings.output_dir is None:
+        raise ValueError("accuracy.output_dir is required when accuracy is enabled")
+    pipe = built.pipe
+    with pipe.group(ROOT / "accuracy"):
+        reference = place(pipe, "reference", ReferenceSource(case, settings.reference_path))
+        shared: dict[str, NodeInput] = {"reference": (reference, "reference")}
+        if settings.reference_path is None:
+            control = place(
+                pipe,
+                "control",
+                EvaluationGrid(
+                    case.problem, settings.time_samples, settings.space_samples, settings.times
+                ),
+            )
+            shared["control"] = (control, "control")
+
+    for label, model in trained.items():
+        with pipe.group(ROOT / "models" / label):
+            operation = SolutionEvaluation(
+                case.problem,
+                label,
+                options,
+                os.path.join(settings.output_dir, f"{label}.json"),
+            )
+            built.accuracy[label] = place(pipe, "accuracy", operation, model=model, **shared)
 
 
 def _addPlots(
@@ -317,8 +373,9 @@ def buildPipeline(cfg: DictConfig) -> Built:
     domain, sources = _addData(built.pipe, cfg, env)
     conditions = _addConditions(built.pipe, cfg, sources)
     stages = _addStages(built.pipe, cfg, conditions)
-    values = {label: _addModel(built, cfg, label, env, domain, stages) for label in cfg.models}
-    _addPlots(built.pipe, cfg, domain, values)
+    branches = {label: _addModel(built, cfg, label, env, domain, stages) for label in cfg.models}
+    _addPlots(built.pipe, cfg, domain, {label: pair[0] for label, pair in branches.items()})
+    _addAccuracy(built, cfg, {label: pair[1] for label, pair in branches.items()})
     return built
 
 
@@ -329,7 +386,23 @@ def report(built: Built) -> None:
         log.info(f"{label}: parameters={count}")
         if label in built.loaded:
             log.info(f"{label}: loaded from {built.loaded[label]}")
+        training = built.trained.get(label, model).results["model"].meta.get("training")
+        if training is not None:
+            statistics = training["training_statistics"]
+            log.info(
+                "%s: training_time=%.6fs adam_time=%.6fs lbfgs_time=%.6fs "
+                "grid_update_time=%.6fs loss_evaluations=%d",
+                label,
+                statistics["training_time"],
+                statistics["adam_time"],
+                statistics["lbfgs_time"],
+                statistics["grid_update_time"],
+                statistics["loss_evaluations"],
+            )
         for stage, trainer in built.trainers[label].items():
             history = trainer.results["history"].value
             final = f"{history[-1]:.6e}" if history else "-"
-            log.info(f"{label}/{stage}: steps={len(history)} loss={final}")
+            log.info(f"{label}/{stage}: history_records={len(history)} loss={final}")
+        if label in built.accuracy:
+            result = built.accuracy[label].results["accuracy"].value
+            log.info("%s: reference accuracy %s", label, result["metrics"])

@@ -15,6 +15,7 @@ dependencies = [
 
 [dependency-groups]
 dev = ["ruff", "pytest"]
+reference = ["scipy"]
 
 [tool.ruff]
 line-length = 100

@@ -16,6 +16,7 @@ from experiments.pinn.build import (
     Built,
     buildPipeline,
     make,
+    makeTrainer,
     place,
     placeConditions,
     placeSampleSources,
@@ -89,6 +90,8 @@ def prepareStudyConfig(cfg: DictConfig, label: str) -> DictConfig:
     cfg.checkpoint.load = []
     cfg.checkpoint.save = False
     cfg.plotDir = None
+    if "accuracy" in cfg:
+        cfg.accuracy.enabled = False
     for plot in cfg.plots.values():
         plot.show = False
     return cfg
@@ -116,7 +119,7 @@ def _replaceTraining(trial: optuna.Trial, built: Built, cfg: DictConfig, label: 
         if field in trainer:
             bounds = settings[name]
             trainer[field] = trial.suggest_int(name, bounds.low, bounds.high)
-            replace(built, trainers[stage], make(trainer, modelName=label))
+            replace(built, trainers[stage], makeTrainer(trainer, label, stage))
 
 
 def tune_config(cfg: DictConfig) -> optuna.Study:

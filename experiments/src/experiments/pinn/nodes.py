@@ -138,12 +138,17 @@ def pdeCondition() -> Operation:
 # --------------------------------------------------------------------------- #
 # initial / boundary targets: points (n, 2) with columns (t, x) -> values (n, outputs)
 # --------------------------------------------------------------------------- #
+SINE_AMPLITUDE, SINE_WAVENUMBER = -1.0, torch.pi
+HAT_LEFT, HAT_RIGHT = 1.0, 5.0
+STEP_LEFT, STEP_RIGHT, STEP_LOW, STEP_HIGH = 1.0, 2.0, 0.5, 2.0
+
+
 def _x(points: torch.Tensor) -> torch.Tensor:
     return points[:, 1:2]
 
 
 def _sine(points: torch.Tensor) -> torch.Tensor:
-    return -torch.sin(torch.pi * _x(points))
+    return SINE_AMPLITUDE * torch.sin(SINE_WAVENUMBER * _x(points))
 
 
 def _cos(points: torch.Tensor) -> torch.Tensor:
@@ -152,12 +157,12 @@ def _cos(points: torch.Tensor) -> torch.Tensor:
 
 def _hat(points: torch.Tensor) -> torch.Tensor:
     x = _x(points)
-    return torch.relu(torch.minimum(x - 1.0, 5.0 - x))
+    return torch.relu(torch.minimum(x - HAT_LEFT, HAT_RIGHT - x))
 
 
 def _step(points: torch.Tensor) -> torch.Tensor:
     x = _x(points)
-    return torch.where((x >= 1.0) & (x <= 2.0), 2.0, 0.5).to(x)
+    return torch.where((x >= STEP_LEFT) & (x <= STEP_RIGHT), STEP_HIGH, STEP_LOW).to(x)
 
 
 def _constant(points: torch.Tensor, value: float) -> torch.Tensor:

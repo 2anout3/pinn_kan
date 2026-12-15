@@ -1,4 +1,7 @@
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from functools import partial
 from typing import override
 
 import torch
@@ -8,6 +11,8 @@ from pinn_networks.kan.bsplines.layer import BsplineKANLayer
 from pinn_networks.network import NeuralNetwork
 
 log = logging.getLogger(__name__)
+
+type GridUpdateObserver = Callable[[torch.device, Callable[[], bool]], None]
 
 
 def _evenlySpaced(points: torch.Tensor, count: int) -> torch.Tensor:
@@ -61,6 +66,7 @@ class KANModel(NeuralNetwork):
         self.register_buffer("_optimStep", torch.zeros((), dtype=torch.long))
         # Inputs of forward during the current update step; None when not recording.
         self._recordedInputs: list[torch.Tensor] | None = None
+        self._gridUpdateObserver: GridUpdateObserver | None = None
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -99,12 +105,32 @@ class KANModel(NeuralNetwork):
         if not recorded:
             log.warning(f"[KAN][grid] step={self.optimStep}: no inputs recorded, skipping")
             return
+        if self._gridUpdateObserver is None:
+            self._updateTrainingGrid(recorded, optimizer)
+        else:
+            self._gridUpdateObserver(
+                recorded[0].device, partial(self._updateTrainingGrid, recorded, optimizer)
+            )
+
+    @contextmanager
+    def observeGridUpdates(self, observer: GridUpdateObserver) -> Iterator[None]:
+        """Позволяет измерить полную попытку обновления сетки в шаге оптимизации."""
+        previous, self._gridUpdateObserver = self._gridUpdateObserver, observer
+        try:
+            yield
+        finally:
+            self._gridUpdateObserver = previous
+
+    def _updateTrainingGrid(
+        self, recorded: list[torch.Tensor], optimizer: optim.Optimizer
+    ) -> bool:
         points = torch.cat([inputs.detach() for inputs in recorded])
         updated = self.updateGrid(_evenlySpaced(points, self._gridPointsCount))
         for parameter in updated:
             # Adam moments belong to the coefficients on the old grid.
             optimizer.state.pop(parameter, None)
         self._logGridUpdate(len(updated))
+        return bool(updated)
 
     def _logGridUpdate(self, updatedCount: int) -> None:
         metrics = self._lastGridUpdateMetrics

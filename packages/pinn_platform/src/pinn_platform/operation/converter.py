@@ -57,7 +57,10 @@ class RandomDataConverter(Operation):
     def run(self, inputs: OpArg) -> OpArg:
         source = inputs["data"]
         return {
-            "data": Artifact(value=self._select(source.value), meta=source.meta | self.getMeta())
+            "data": Artifact(
+                value=self._select(source.value),
+                meta=source.meta | self.getMeta() | {"sample_seed": self._generator.initial_seed()},
+            )
         }
 
     def _select(self, data: Sample) -> Sample:

@@ -27,7 +27,7 @@ models:
     gridUpdateEvery: 250   # 6 grid updates during the first half of adam (after warmup)
     gridUpdateUntil: 1501
   kan_cheby:
-    features: [2, 13, 11, 7, 5, 3, 1]
+    features: [2, 2, 3, 5, 7, 1]
   mlp:
     features: [2, 65, 55, 45, 35, 30, 25, 15, 10, 1]
 
@@ -39,4 +39,4 @@ plots:
     show: true
 
 checkpoint:
-  load: [kan_spline, kan_cheby, mlp]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]
+  load: [kan_spline, mlp]      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]

@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, override
 
 import torch
@@ -9,6 +10,8 @@ from pinn_platform.core.artifact import Artifact
 from pinn_platform.operation._operation import OpArg, Operation
 
 log = logging.getLogger(__name__)
+
+_TRAINING_METADATA_KEY = "pinn_training"
 
 
 class SaveModelCheckpoint(Operation):
@@ -26,7 +29,13 @@ class SaveModelCheckpoint(Operation):
         source = inputs["model"]
         model: nn.Module = source.value
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(model.state_dict(), self._path)
+        state = model.state_dict()
+        if "training" in source.meta:
+            state._metadata.setdefault("", {})[_TRAINING_METADATA_KEY] = source.meta["training"]
+        with TemporaryDirectory(prefix=".checkpoint-", dir=self._path.parent) as directory:
+            pending = Path(directory) / self._path.name
+            torch.save(state, pending)
+            pending.replace(self._path)
         log.info(f"[checkpoint] saved {self._path}")
         return {"model": Artifact(value=model, meta=source.meta | self.getMeta())}
 
@@ -62,7 +71,13 @@ class LoadModelCheckpoint(Operation):
             )
         model.eval()
         log.info(f"[checkpoint] loaded {self._path}")
-        return {"model": Artifact(value=model, meta=source.meta | self.getMeta())}
+        meta = source.meta | self.getMeta()
+        meta.pop("training", None)
+        meta.pop("training_from_checkpoint", None)
+        training = getattr(state, "_metadata", {}).get("", {}).get(_TRAINING_METADATA_KEY)
+        if training is not None:
+            meta.update(training=training, training_from_checkpoint=True)
+        return {"model": Artifact(value=model, meta=meta)}
 
     @override
     def getMeta(self) -> dict[str, Any]:
