@@ -78,7 +78,8 @@ class PDEConditionProducer(Operation):
     @override
     def run(self, inputs: OpArg) -> OpArg:
         condition = PDECondition(inputs["domain"].value, inputs["pde"].value, inputs["loss"].value)
-        return {"condition": Artifact(value=condition, meta={"kind": "pde"} | inputs["pde"].meta)}
+        meta = inputs["domain"].meta | {"kind": "pde"} | inputs["pde"].meta
+        return {"condition": Artifact(value=condition, meta=meta)}
 
 
 class WeightedAccConditionProducer(Operation):
@@ -106,7 +107,13 @@ class WeightedAccConditionProducer(Operation):
                 f"{owner}: conditions {sorted(conds)} do not match weights {sorted(self._weights)}"
             )
         condition = WeightedAccCondition(conds, self._weights)
-        return {"condition": Artifact(value=condition, meta={"kind": "weighted"} | self.getMeta())}
+        samples = {
+            name: artifact.meta["training_sample"]
+            for name, artifact in inputs.items()
+            if "training_sample" in artifact.meta
+        }
+        meta = {"kind": "weighted", "samples": samples} | self.getMeta()
+        return {"condition": Artifact(value=condition, meta=meta)}
 
     @override
     def getMeta(self) -> dict[str, Any]:

@@ -1,0 +1,20 @@
+# Transport with the existing sine initial condition and post-training accuracy.
+defaults:
+  - transport
+  - override /initial: sine
+  - _self_
+
+checkpoint:
+  load: []
+  save: false
+
+plots:
+  slices:
+    show: false
+
+accuracy:
+  enabled: true
+  task: transport
+  options:
+    save_predictions: true
+    save_errors: true

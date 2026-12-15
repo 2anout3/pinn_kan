@@ -54,9 +54,35 @@ checkpoint:
   load: []      # e.g. [mlp, kan_cheby]; from the command line: checkpoint.load=[mlp]
   strict: true  # false — skip missing / unexpected keys of the state_dict
 
+# One JSON report per newly trained model, even if checkpoint.save is false.
+training:
+  output_dir: ${hydra:runtime.output_dir}/training  # null — disable JSON reports
+
 plots:
   solution: {axisNames: [t, x]}
   slices: {axisNames: [t, x], show: true}
+
+# Optional post-training comparison. A stored reference provides its own axes.
+accuracy:
+  enabled: false
+  task: ${hydra:job.config_name}
+  reference_path: null
+  output_dir: ${hydra:runtime.output_dir}/accuracy
+  time_samples: 101
+  space_samples: 401
+  times: null
+  options:
+    metrics: [mae, mse, rmse, relative_l1, relative_l2, max_abs_error]
+    batch_size: 8192
+    quadrature_order: 8
+    temporal: true
+    intervals: {}
+    split_at_breaking: true
+    model_components: null
+    save_predictions: false
+    save_errors: false
+    reference_ratio_threshold: 0.1
+    zero_norm_tolerance: 2.220446049250313e-16
 
 hydra:
   job_logging:

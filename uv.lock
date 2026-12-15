@@ -1013,6 +1013,9 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+reference = [
+    { name = "scipy" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1026,6 +1029,7 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+reference = [{ name = "scipy" }]
 
 [[package]]
 name = "pinn-networks"

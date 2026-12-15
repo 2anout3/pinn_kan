@@ -13,6 +13,7 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 from experiments.pinn.build import buildPipeline, report, setup
+from experiments.pinn.training_report import save_training_reports
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +33,9 @@ def main(cfg: DictConfig) -> None:
     setup(cfg)
     built = buildPipeline(cfg)
     built.pipe.run()
+    training = cfg.get("training")
+    if training is not None and training.output_dir is not None:
+        save_training_reports(built, training.output_dir)
     report(built)
 
 

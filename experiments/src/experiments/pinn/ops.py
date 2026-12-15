@@ -4,6 +4,7 @@
 """
 
 from collections.abc import Callable
+from math import prod
 from typing import Any, override
 
 import torch
@@ -56,15 +57,24 @@ class SampleSource(Operation):
     def run(self, inputs: OpArg) -> OpArg:
         sample = inputs["data"]
         value = sample.value
+        meta = sample.meta
         if isinstance(value, torch.Tensor):
 
             def readSample() -> torch.Tensor:
                 return value
 
             source = readSample
+            if value.ndim:
+                meta = meta | {
+                    "training_sample": {
+                        "batch_size": len(value),
+                        "points": prod(value.shape[:-1]) if value.ndim >= 2 else len(value),
+                        "seed": meta.get("sample_seed"),
+                    }
+                }
         else:
             source = requireTensorSource(value, "data")
-        return {"source": Artifact(value=source, meta=sample.meta)}
+        return {"source": Artifact(value=source, meta=meta)}
 
 
 class TargetConditionProducer(Operation):
@@ -77,6 +87,11 @@ class TargetConditionProducer(Operation):
         self._target = target
         self._label = label
 
+    def target(self, points: torch.Tensor) -> torch.Tensor:
+        """Вычисляет заданные значения без модели и функции потерь."""
+        values = self._target(points.reshape(-1, points.shape[-1]))
+        return values.reshape(*points.shape[:-1], values.shape[-1])
+
     @override
     def run(self, inputs: OpArg) -> OpArg:
         loss = inputs["loss"].value
@@ -88,7 +103,8 @@ class TargetConditionProducer(Operation):
             return loss(self._target(points) - model(points))
 
         condition = FuncCondition(evaluate)
-        return {"condition": Artifact(value=condition, meta={"kind": "target"} | self.getMeta())}
+        meta = inputs["domain"].meta | {"kind": "target"} | self.getMeta()
+        return {"condition": Artifact(value=condition, meta=meta)}
 
     @override
     def getMeta(self) -> dict[str, Any]:
@@ -113,7 +129,8 @@ class PeriodicEdgesConditionProducer(Operation):
             return loss(model(edges[:, 1]) - model(edges[:, 0]))
 
         condition = FuncCondition(evaluate)
-        return {"condition": Artifact(value=condition, meta={"kind": "periodic"} | self.getMeta())}
+        meta = inputs["domain"].meta | {"kind": "periodic"} | self.getMeta()
+        return {"condition": Artifact(value=condition, meta=meta)}
 
     @override
     def getMeta(self) -> dict[str, Any]:
@@ -149,6 +166,7 @@ class FactoryModelProducer(ModelProducer):
         self._seed = seed
         self._device = torch.device(device)
         self._meta = meta
+        self.configuration: dict[str, Any] = {}
 
     @override
     def createModel(self) -> nn.Module:
@@ -159,4 +177,6 @@ class FactoryModelProducer(ModelProducer):
 
     @override
     def getMeta(self) -> dict[str, Any]:
-        return {"name": type(self).__name__, "seed": self._seed} | self._meta
+        return {"name": type(self).__name__, "seed": self._seed} | self._meta | {
+            "configuration": self.configuration | {"seed": self._seed}
+        }

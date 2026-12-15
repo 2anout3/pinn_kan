@@ -9,6 +9,7 @@ from pinn_networks import NeuralNetwork
 from pinn_platform.core.artifact import Artifact
 from pinn_platform.operation._operation import OpArg, Operation
 from pinn_platform.operation.condition import Condition, requireCondition
+from pinn_platform.operation.training import MeasuredHistory, trainingMetadata
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ class ModelTrainer(Operation):
 
     def __init__(self, modelName: str | None = None) -> None:
         self._modelName = modelName
+        self.stageName: str | None = None
 
     @property
     def logOwner(self) -> str:
@@ -50,9 +52,19 @@ class ModelTrainer(Operation):
         model.eval()
 
         meta = self.getMeta()
+        model_meta = inputs["model"].meta | meta
+        history_meta = {"kind": "history"} | meta
+        if isinstance(history, MeasuredHistory):
+            training = trainingMetadata(
+                inputs["model"].meta, model, optimizer, history, meta, inputs["condition"].meta
+            )
+            model_meta.pop("training_from_checkpoint", None)
+            model_meta["training"] = training
+            history_meta["training_stage"] = training["stages"][-1]
+            history = list(history)
         return {
-            "model": Artifact(value=model, meta=inputs["model"].meta | meta),
-            "history": Artifact(value=history, meta={"kind": "history"} | meta),
+            "model": Artifact(value=model, meta=model_meta),
+            "history": Artifact(value=history, meta=history_meta),
             "optimizer": Artifact(value=optimizer, meta={"kind": "optimizer"} | meta),
         }
 
@@ -61,6 +73,8 @@ class ModelTrainer(Operation):
         meta = {"name": type(self).__name__}
         if self._modelName is not None:
             meta["modelName"] = self._modelName
+        if self.stageName is not None:
+            meta["stageName"] = self.stageName
         return meta
 
 
@@ -124,25 +138,37 @@ class StepModelTrainer(ModelTrainer):
         self, model: nn.Module, optimizer: optim.Optimizer, condition: Condition
     ) -> list[float]:
         owner = self.logOwner
-        history: list[float] = []
-        for step in range(1, self._epochs + 1):
-            _beforeOptim(model, step, optimizer)
-            optimizer.zero_grad()
-            loss, losses = condition.evaluate(model)
-            loss.backward()
-            optimizer.step()
-            _afterOptim(model, step, optimizer)
+        history = MeasuredHistory(optimizer)
+        history.stop_reason = "epochs"
+        if self._epochs == 0:
+            return history
+        with history.measure(model):
+            for step in range(1, self._epochs + 1):
+                _beforeOptim(model, step, optimizer)
+                optimizer.zero_grad()
+                loss, losses = condition.evaluate(model)
+                loss.backward()
+                optimizer.step()
+                _afterOptim(model, step, optimizer)
 
-            history.append(loss.item())
-            _logStep(owner, step, history[-1], losses, self._logInterval)
-            if _reached(history[-1], self._lossThreshold):
-                log.info(f"[{owner}] step={step:5d} reached threshold={self._lossThreshold:.6e}")
-                break
+                history.record(loss.item(), losses)
+                _logStep(owner, step, history[-1], losses, self._logInterval)
+                if _reached(history[-1], self._lossThreshold):
+                    log.info(
+                        "[%s] step=%5d reached threshold=%.6e", owner, step, self._lossThreshold
+                    )
+                    history.stop_reason = "loss_threshold"
+                    break
+        history.steps = len(history)
         return history
 
     @override
     def getMeta(self) -> dict[str, Any]:
-        return super().getMeta() | {"epochs": self._epochs, "lossThreshold": self._lossThreshold}
+        return super().getMeta() | {
+            "epochs": self._epochs,
+            "lossThreshold": self._lossThreshold,
+            "logInterval": self._logInterval,
+        }
 
 
 class AdamModelTrainer(StepModelTrainer):
@@ -226,33 +252,44 @@ class LBFGSModelTrainer(ModelTrainer):
         self, model: nn.Module, optimizer: optim.Optimizer, condition: Condition
     ) -> list[float]:
         owner = self.logOwner
-        history: list[float] = []
+        history = MeasuredHistory(optimizer)
 
         def closure() -> float:
             optimizer.zero_grad()
             loss, losses = condition.evaluate(model)
             loss.backward()
-            history.append(loss.item())
+            history.record(loss.item(), losses)
             _logStep(owner, len(history), history[-1], losses, self._logInterval)
             if _reached(history[-1], self._lossThreshold):
                 raise _ThresholdReached
             # LBFGS only needs the value: it converts the result with float() anyway.
             return history[-1]
 
-        _beforeOptim(model, 1, optimizer)
-        try:
-            optimizer.step(closure)
-        except _ThresholdReached:
-            log.info(
-                f"[{owner}] evaluation={len(history):5d} "
-                f"reached threshold={self._lossThreshold:.6e}"
+        parameter = optimizer.param_groups[0]["params"][0]
+        previous_iterations = optimizer.state.get(parameter, {}).get("n_iter", 0)
+        with history.measure(model):
+            _beforeOptim(model, 1, optimizer)
+            try:
+                optimizer.step(closure)
+            except _ThresholdReached:
+                history.stop_reason = "loss_threshold"
+                log.info(
+                    f"[{owner}] evaluation={len(history):5d} "
+                    f"reached threshold={self._lossThreshold:.6e}"
+                )
+            # Адаптация сетки может сбросить состояние параметров оптимизатора.
+            history.iterations = (
+                optimizer.state.get(parameter, {}).get("n_iter", 0) - previous_iterations
             )
-        _afterOptim(model, 1, optimizer)
+            _afterOptim(model, 1, optimizer)
+        history.steps = 1
+        history.closure_calls = len(history)
         return history
 
     @override
     def getMeta(self) -> dict[str, Any]:
         return super().getMeta() | {
             "lossThreshold": self._lossThreshold,
+            "logInterval": self._logInterval,
             "optimizer": {"name": "LBFGS"} | self._params,
         }
